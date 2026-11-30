@@ -5,9 +5,27 @@ import type {
   ChatToolCall,
 } from "@openrouter/sdk/models";
 import { Sandbox } from "e2b";
+import { createInstallationToken, getAppBotIdentity, revokeInstallationToken } from "./github";
 
 const MAX_TOKENS = 100_000;
 const PINNED_MESSAGE_COUNT = 2;
+
+if (!process.env.OPEN_ROUTER_API_KEY) {
+  throw new Error("Set OPENROUTER_API_KEY in apps/agent/.env");
+}
+
+if (!process.env.E2B_API_KEY) {
+  throw new Error("Set E2B_API_KEY in apps/agent/.env");
+}
+
+const { GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY_PATH, GITHUB_INSTALLATION_ID } =
+  process.env;
+
+if (!GITHUB_APP_ID || !GITHUB_APP_PRIVATE_KEY_PATH || !GITHUB_INSTALLATION_ID) {
+  throw new Error(
+    "Set GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY_PATH and GITHUB_INSTALLATION_ID in apps/agent/.env",
+  );
+}
 
 const client = new OpenRouter({
   apiKey: process.env.OPEN_ROUTER_API_KEY,
@@ -15,10 +33,22 @@ const client = new OpenRouter({
   appTitle: "cloud-agent", // Optional. Site title for rankings on openrouter.ai.
 });
 
+const REPO_NAME = 'SM-Arts'
 const REPO_URL =
-  "https://github.com/parmarKaran01/Apple-Watch-Studio-Clone.git";
-const REPO_PATH = "/home/user/Apple-Watch-Studio-Clone";
-const PROMPT = `can you explain the project using subAgents? ${REPO_URL}`;
+  "https://github.com/parmarKaran01/SM-Arts";
+const REPO_PATH = "/home/user/SM-Arts";
+const PROMPT = `can you change the background to red and raise a pr for that in this repo ${REPO_URL}`;
+
+
+const githubApp = {
+    appId: GITHUB_APP_ID,
+    privateKey: await Bun.file(GITHUB_APP_PRIVATE_KEY_PATH).text(),
+  };
+
+  console.log('Minting GitHub installation token...');
+  const githubToken = await createInstallationToken(githubApp, GITHUB_INSTALLATION_ID, REPO_NAME);
+  const botIdentity = await getAppBotIdentity(githubApp, githubToken.token);
+  console.log(`GitHub token expires at ${githubToken.expiresAt}`);
 
 const memory: ChatMessages[] = [
   {
@@ -33,14 +63,33 @@ const memory: ChatMessages[] = [
 ];
 
 console.log("Starting the sandbox");
-const sandbox = await Sandbox.create();
+const sandbox = await Sandbox.create({
+    envs: { GITHUB_TOKEN: githubToken.token, GH_TOKEN: githubToken.token },
+});
 console.log("Sandbox started");
+
+
+// read the token from the env at use time so it is never written into .git/config
+await sandbox.commands.run(
+    [
+      `git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f'`,
+      `git config --global user.name '${botIdentity.name}'`,
+      `git config --global user.email '${botIdentity.email}'`,
+    ].join(' && '),
+  );
 
 console.log("cloning the repo");
 //clone the repo in sandbox
-await sandbox.commands.run(`git clone --depth 1 ${REPO_URL}`, {
+const cloneUrl = `https://x-access-token:${githubToken.token}@github.com/parmarKaran01/${REPO_NAME}.git`;
+
+await sandbox.commands.run(`git clone --depth 1 ${cloneUrl} ${REPO_PATH}`, {
   timeoutMs: 120_000,
 });
+
+// Strip the token from .git/config so it doesn't linger in the sandbox
+await sandbox.commands.run(
+  `git -C ${REPO_PATH} remote set-url origin https://github.com/parmarKaran01/${REPO_NAME}.git`
+);
 
 console.log("repo cloned");
 
@@ -223,7 +272,6 @@ async function startAgent({
   label: string;
 }) {
   let iterations = 0;
-  let didMaxIterationsReached = false;
   while (iterations < maxIterations) {
     iterations++;
     const response = await client.chat.send({
@@ -244,7 +292,9 @@ async function startAgent({
     const contextTokens =
       (response.usage?.promptTokens ?? 0) +
       (response.usage?.completionTokens ?? 0);
-    console.log(`ContextToken in iteration ${1} tokens ${contextTokens}`);
+    console.log(
+      `[${label}] Iteration ${iterations}: context ${contextTokens} tokens`,
+    );
     const choice = response.choices[0];
     if (!choice) {
       throw new Error("Expected the model to return a choice");
@@ -255,7 +305,6 @@ async function startAgent({
     const toolCalls = choice?.message.toolCalls;
 
     if (!toolCalls || toolCalls.length === 0) {
-      didMaxIterationsReached = true;
       break;
     }
 
@@ -266,10 +315,6 @@ async function startAgent({
       summarizeMessages(messages);
       console.log(messages);
     }
-  }
-
-  if (didMaxIterationsReached) {
-    console.warn("Max iterations reached");
   }
 
   return messages[messages.length - 1]?.content;
@@ -284,3 +329,4 @@ const mainAgentResponse = await startAgent({
 
 console.log("Agent response", mainAgentResponse);
 await sandbox.kill();
+await revokeInstallationToken(githubToken.token);
