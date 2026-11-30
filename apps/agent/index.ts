@@ -6,6 +6,9 @@ import type {
 } from "@openrouter/sdk/models";
 import { Sandbox } from "e2b";
 
+const MAX_TOKENS = 100_000;
+const PINNED_MESSAGE_COUNT = 2;
+
 const client = new OpenRouter({
   apiKey: process.env.OPEN_ROUTER_API_KEY,
   httpReferer: "", // Optional. Site URL for rankings on openrouter.ai.
@@ -163,6 +166,51 @@ export async function getToolCallResponse(
   });
 }
 
+export async function summarizeMessages(messages: ChatMessages[]) {
+  const pinned = messages.slice(0, PINNED_MESSAGE_COUNT);
+  const history = messages.slice(PINNED_MESSAGE_COUNT);
+
+  if (history.length === 0) {
+    return;
+  }
+
+  console.log("Summarizing the messages..");
+
+  const result = await client.chat.send({
+    chatRequest: {
+      model: "google/gemini-3-flash-preview",
+      // model: "particle-ai/particle-1:free",
+      //   model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+      messages: [
+        {
+          role: "system",
+          content:
+            "You compress the working history of a coding agent so that it can continue its task. Write a concise but complete summary of what has been done till now",
+        },
+        {
+          role: "user",
+          content: `Original Message: ${JSON.stringify(pinned[1]?.content)} \n History to summarize: ${JSON.stringify(history)} `,
+        },
+      ],
+      stream: false,
+    },
+  });
+  if (!("choices" in result)) {
+    throw new Error("Expected a non streaming response");
+  }
+
+  const summary = result.choices[0]?.message.content;
+
+  if (!summary) {
+    throw new Error("Expected the model to return a summary");
+  }
+
+  messages.splice(PINNED_MESSAGE_COUNT, history.length, {
+    role: "user",
+    content: `Summary of your progress so far (earlier messages were compacted to save context):\n\n${typeof summary === "string" ? summary : JSON.stringify(summary)}\n\nContinue the task from here.`,
+  });
+}
+
 async function startAgent({
   tools,
   messages,
@@ -192,6 +240,11 @@ async function startAgent({
     if (!("choices" in response)) {
       throw new Error("Expected a non streaming response");
     }
+
+    const contextTokens =
+      (response.usage?.promptTokens ?? 0) +
+      (response.usage?.completionTokens ?? 0);
+    console.log(`ContextToken in iteration ${1} tokens ${contextTokens}`);
     const choice = response.choices[0];
     if (!choice) {
       throw new Error("Expected the model to return a choice");
@@ -209,6 +262,10 @@ async function startAgent({
     for (let tool of toolCalls) {
       messages.push(await getToolCallResponse(tool));
     }
+    if (contextTokens >= MAX_TOKENS) {
+      summarizeMessages(messages);
+      console.log(messages);
+    }
   }
 
   if (didMaxIterationsReached) {
@@ -224,7 +281,6 @@ const mainAgentResponse = await startAgent({
   maxIterations: 50,
   label: "main-agent",
 });
-
 
 console.log("Agent response", mainAgentResponse);
 await sandbox.kill();
