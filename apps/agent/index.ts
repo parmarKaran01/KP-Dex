@@ -1,8 +1,10 @@
 import { OpenRouter } from "@openrouter/sdk";
-import type { ChatMessages, ChatToolCall } from "@openrouter/sdk/models";
+import type {
+  ChatFunctionTool,
+  ChatMessages,
+  ChatToolCall,
+} from "@openrouter/sdk/models";
 import { Sandbox } from "e2b";
-
-export const MAX_ITERATIONS = 10;
 
 const client = new OpenRouter({
   apiKey: process.env.OPEN_ROUTER_API_KEY,
@@ -10,10 +12,10 @@ const client = new OpenRouter({
   appTitle: "cloud-agent", // Optional. Site title for rankings on openrouter.ai.
 });
 
-const REPO_URL = "https://github.com/parmarKaran01/ctw.git";
-// const TODO_APP_PATH = resolve(import.meta.dir, "../../todo-app");
-const REPO_PATH = "/home/user/ctw";
-const PROMPT = `can you explain the project? ${REPO_URL}`;
+const REPO_URL =
+  "https://github.com/parmarKaran01/Apple-Watch-Studio-Clone.git";
+const REPO_PATH = "/home/user/Apple-Watch-Studio-Clone";
+const PROMPT = `can you explain the project using subAgents? ${REPO_URL}`;
 
 const memory: ChatMessages[] = [
   {
@@ -48,7 +50,28 @@ export async function runBash(command: string) {
   };
 }
 
-const tools = [
+export async function runSubAgent(task: string) {
+  const messages: ChatMessages[] = [
+    {
+      role: "system",
+      content: `You are a subagent of a  coding agent, running inside a sandbox, You have been given a specific task perform that task efficiently. You do not have access to any other parent context. Use the bash tool to get whatever required information that is need to complete the task, the current working directory is ${REPO_PATH}`,
+    },
+    {
+      role: "user",
+      content: task,
+    },
+  ];
+  const result = await startAgent({
+    messages,
+    maxIterations: 50,
+    tools: mainTools,
+    label: "sub-agent",
+  });
+  console.log("[Sub agent] done");
+  return result ?? "Sub agent is not able to do the task";
+}
+
+const mainTools = [
   {
     type: "function",
     function: {
@@ -68,10 +91,39 @@ const tools = [
   },
 ];
 
+const subAgentTool = {
+  type: "function",
+  function: {
+    name: "sub_agent",
+    description:
+      "use this when you need to delegate a difficult  self sustained task like (multistep analysis, deep investigation, tracing logic across files) to a sub agent. The SubAgent has its own fresh context and the same set of tools available except the sub_agent tool. Returns the subgents final report",
+    parameters: {
+      type: "object",
+      properties: {
+        task: {
+          type: "string",
+        },
+      },
+      required: ["task"],
+    },
+  },
+};
+
 export async function getToolCallResponse(
   toolCall: ChatToolCall,
 ): Promise<ChatMessages> {
+  if (toolCall.type == "function" && toolCall.function.name === "sub_agent") {
+    const { task } = JSON.parse(toolCall.function.arguments);
+    console.log("starting subagent with task", task);
+    const result = await runSubAgent(task);
+    return {
+      role: "tool",
+      toolCallId: toolCall.id,
+      content: JSON.stringify(result),
+    };
+  }
   let resolved = false;
+
   return new Promise(async (resolve) => {
     let timer = setTimeout(() => {
       if (!resolved) {
@@ -111,38 +163,41 @@ export async function getToolCallResponse(
   });
 }
 
-async function callLLM() {
-  const response = await client.chat.send({
-    chatRequest: {
-      model: "baidu/ernie-5.5-flash-preview:free",
-      //   model: "particle-ai/particle-1:free",
-      //   model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
-      messages: memory,
-      tools: tools,
-      stream: false,
-    },
-  });
-
-  if (!("choices" in response)) {
-    throw new Error("Expected a non streaming response");
-  }
-  const choice = response.choices[0];
-  if (!choice) {
-    throw new Error("Expected the model to return a choice");
-  }
-
-  memory.push(choice.message);
-  return response;
-}
-
-let iterations = 0;
-let didMaxIterationsReached = false;
-
-const startAgent = async () => {
-  while (iterations < MAX_ITERATIONS) {
+async function startAgent({
+  tools,
+  messages,
+  maxIterations,
+  label,
+}: {
+  tools: ChatFunctionTool[];
+  messages: ChatMessages[];
+  maxIterations: number;
+  label: string;
+}) {
+  let iterations = 0;
+  let didMaxIterationsReached = false;
+  while (iterations < maxIterations) {
     iterations++;
-    const response = await callLLM();
+    const response = await client.chat.send({
+      chatRequest: {
+        model: "google/gemini-3-flash-preview",
+        //   model: "particle-ai/particle-1:free",
+        //   model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+        messages: messages,
+        tools: tools,
+        stream: false,
+      },
+    });
+
+    if (!("choices" in response)) {
+      throw new Error("Expected a non streaming response");
+    }
     const choice = response.choices[0];
+    if (!choice) {
+      throw new Error("Expected the model to return a choice");
+    }
+
+    messages.push(choice.message);
 
     const toolCalls = choice?.message.toolCalls;
 
@@ -152,7 +207,7 @@ const startAgent = async () => {
     }
 
     for (let tool of toolCalls) {
-      memory.push(await getToolCallResponse(tool));
+      messages.push(await getToolCallResponse(tool));
     }
   }
 
@@ -160,8 +215,16 @@ const startAgent = async () => {
     console.warn("Max iterations reached");
   }
 
-  console.log("Message", memory[memory.length - 1]?.content);
-};
+  return messages[messages.length - 1]?.content;
+}
 
-startAgent();
+const mainAgentResponse = await startAgent({
+  tools: [subAgentTool, ...mainTools],
+  messages: memory,
+  maxIterations: 50,
+  label: "main-agent",
+});
+
+
+console.log("Agent response", mainAgentResponse);
 await sandbox.kill();
