@@ -7,7 +7,12 @@ export default function AuthGuard() {
 
   // Wait until Better Auth checks the session
   if (isPending) {
-    return <div>Loading...</div>;
+    return (
+      <div className="center-screen">
+        <div className="spinner" />
+        <p className="muted">Checking session…</p>
+      </div>
+    );
   }
 
   // Redirect unauthenticated users

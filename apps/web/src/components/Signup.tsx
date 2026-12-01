@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from "react";
 import { authClient } from "../libs/auth-client";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 type User = {
   userName: string;
@@ -54,20 +54,73 @@ const SignUp = () => {
     console.log("data", data);
   };
   return (
-    <div>
-      <input
-        name="userName"
-        type="text"
-        onChange={(e) => onChange(e, "userName")}
-      />
-      <input name="email" type="email" onChange={(e) => onChange(e, "email")} />
-      <input
-        name="password"
-        type="password"
-        onChange={(e) => onChange(e, "password")}
-      />
+    <div className="auth-page">
+      <div className="auth-card">
+        <span className="brand">
+          <span className="brand-mark">❯_</span>
+          cloud<span className="brand-dot">.</span>agent
+        </span>
 
-      <button onClick={onSubmit}>SignUp</button>
+        <div className="auth-head">
+          <h1>Create your account</h1>
+          <p className="auth-sub">Start shipping with your cloud agent.</p>
+        </div>
+
+        <div className="form">
+          <div className="field">
+            <label className="label" htmlFor="signup-username">
+              Username
+            </label>
+            <input
+              className="input"
+              id="signup-username"
+              name="userName"
+              type="text"
+              placeholder="ada.lovelace"
+              autoComplete="username"
+              onChange={(e) => onChange(e, "userName")}
+            />
+          </div>
+
+          <div className="field">
+            <label className="label" htmlFor="signup-email">
+              Email
+            </label>
+            <input
+              className="input"
+              id="signup-email"
+              name="email"
+              type="email"
+              placeholder="you@example.com"
+              autoComplete="email"
+              onChange={(e) => onChange(e, "email")}
+            />
+          </div>
+
+          <div className="field">
+            <label className="label" htmlFor="signup-password">
+              Password
+            </label>
+            <input
+              className="input"
+              id="signup-password"
+              name="password"
+              type="password"
+              placeholder="Min. 8 characters"
+              autoComplete="new-password"
+              onChange={(e) => onChange(e, "password")}
+            />
+          </div>
+
+          <button className="btn btn-primary btn-block" onClick={onSubmit}>
+            Create account
+          </button>
+        </div>
+
+        <p className="auth-foot">
+          Already have an account? <Link to="/login">Sign in</Link>
+        </p>
+      </div>
     </div>
   );
 };
