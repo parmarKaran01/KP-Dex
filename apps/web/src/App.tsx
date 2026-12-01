@@ -1,9 +1,6 @@
 import "./App.css";
 
 function App() {
-  const KP_DEX_APP_URL =
-    "https://github.com/apps/kp-dex/installations/new";
-
   const onClickHandler = async() => {
     console.log("123")
   //  window.location.href = KP_DEX_APP_URL
