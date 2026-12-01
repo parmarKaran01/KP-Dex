@@ -8,4 +8,8 @@ export const auth = betterAuth({
     enabled: true,
   },
   database: pool,
+  trustedOrigins: [
+    "https://kp-dex-frontend.onrender.com",
+    "http://localhost:5173",
+  ],
 });

@@ -12,14 +12,17 @@ import router from "./routes/githubCreation";
 import { pool } from "./libs/db";
 const app: Express = express();
 
-const allowedOrigins = ["http://localhost:5173", "http://localhost:3000"];
-
 app.use(
-  cors({
-    origin: allowedOrigins,
-    credentials: true,
-  }),
-);
+    cors({
+      origin: [
+        "https://kp-dex-frontend.onrender.com",
+        "http://localhost:5173",
+      ],
+      credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
+    })
+  );
 
 app.all("/api/auth/{*splat}", toNodeHandler(auth));
 app.use(express.json());
