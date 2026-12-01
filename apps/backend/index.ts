@@ -12,6 +12,8 @@ import router from "./routes/githubCreation";
 import { pool } from "./libs/db";
 const app: Express = express();
 
+app.set("trust proxy", 1); // Render terminates TLS at its proxy
+
 app.use(
     cors({
       origin: [

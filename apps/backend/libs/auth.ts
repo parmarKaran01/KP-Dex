@@ -12,4 +12,12 @@ export const auth = betterAuth({
     "https://kp-dex-frontend.onrender.com",
     "http://localhost:5173",
   ],
+  advanced: {
+    useSecureCookies: true,
+    defaultCookieAttributes: {
+      sameSite: "none",
+      secure: true,
+      partitioned: true, // helps with third-party cookie blocking
+    },
+  },
 });
