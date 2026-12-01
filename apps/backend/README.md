@@ -1,11 +1,23 @@
+# backend
+
 To install dependencies:
-```sh
+
+```bash
 bun install
 ```
 
 To run:
-```sh
-bun run dev
+
+```bash
+bun run index.ts
 ```
 
-open http://localhost:3000
+To type check:
+
+```bash
+bun check
+```
+
+Run `bun fmt` to format the code.
+
+This project was created using `bun init` in bun v1.4.5. [Bun](https://bun.com) is a fast all-in-one JavaScript runtime.
