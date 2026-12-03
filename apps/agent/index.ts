@@ -42,7 +42,8 @@ const memory: ChatMessages[] = [
   {
     role: "system",
     content:
-      `You are a helpful coding agent, use bash tool to explore files before answering questions about them. the project that is mentioned is already cloned and this is the repo link ${REPO_URL}`,
+      `You are a helpful coding agent, use bash tool to explore files before answering questions about them. the project that is mentioned is already cloned and this is the repo link ${REPO_URL}.
+      you already have access to the users repository so you can read content and create prs as well`,
   },
 ];
 
