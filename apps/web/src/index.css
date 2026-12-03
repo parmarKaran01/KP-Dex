@@ -364,6 +364,12 @@ a:hover {
   transform: translateY(1px) scale(0.99);
 }
 
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
 .btn:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent-border);
@@ -492,6 +498,17 @@ a:hover {
   text-transform: uppercase;
   color: var(--text-dim);
   margin-bottom: 14px;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.panel-actions .btn {
+  flex: 1;
+  min-width: 150px;
 }
 
 @media (max-width: 560px) {

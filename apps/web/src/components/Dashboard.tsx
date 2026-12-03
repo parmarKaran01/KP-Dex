@@ -64,9 +64,14 @@ const Dashboard =() => {
             </div>
           </div>
 
-          <Link className="btn btn-primary btn-block" to="/authorize-github">
-            Connect GitHub
-          </Link>
+          <div className="panel-actions">
+            <Link className="btn btn-primary" to="/chat">
+              New chat
+            </Link>
+            <Link className="btn btn-ghost" to="/authorize-github">
+              Connect GitHub
+            </Link>
+          </div>
         </div>
       </main>
     </div>

@@ -18,6 +18,8 @@
     "typescript": "^7"
   },
   "dependencies": {
+    "@repo/db": "workspace:*",
+    "@repo/queue": "workspace:*",
     "better-auth": "^1.7.29",
     "cors": "^2.8.6",
     "express": "^5.3.0",

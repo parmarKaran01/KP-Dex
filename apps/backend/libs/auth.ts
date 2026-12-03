@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { pool } from "./db";
+import { pool } from "@repo/db";
 
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
