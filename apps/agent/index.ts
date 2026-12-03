@@ -64,12 +64,6 @@ export async function executeChat(data: SpawnChatJob){
     //throw error here
   }
 
-  //push the user message in the memory array
-  memory.push({
-    'role': 'user',
-    'content': data.prompt
-  })
-
   const client = new OpenRouter({
     apiKey: process.env.OPEN_ROUTER_API_KEY,
     httpReferer: "", // Optional. Site URL for rankings on openrouter.ai.
@@ -112,6 +106,12 @@ await sandbox.commands.run(
 );
 
 console.log("repo cloned");
+
+  //push the user message in the memory array
+  memory.push({
+    'role': 'user',
+    'content': data.prompt
+  })
 
 const agent = new AgentRun({client}, sandbox, REPO_PATH)
 
