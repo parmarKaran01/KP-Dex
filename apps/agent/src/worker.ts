@@ -1,5 +1,4 @@
 import { SPAWN_CHAT_QUEUE, type SpawnChatJob, createConnection, Worker } from "@repo/queue";
-import {pool} from '@repo/db'
 import { executeChat } from "..";
 
 console.log("DB set:", !!process.env.DATABASE_URL, "Redis set:", !!process.env.REDIS_URL);
@@ -34,6 +33,9 @@ worker.on("failed", (job, err) => {
     // updateChatStatus(job.data.chatId, "failed");
   }
 });
+
+process.on("unhandledRejection", (e) => console.error("unhandledRejection", e));
+process.on("uncaughtException", (e) => console.error("uncaughtException", e));
 
 process.on("SIGTERM", async () => {
   await worker.close(); // lets the in-flight job finish

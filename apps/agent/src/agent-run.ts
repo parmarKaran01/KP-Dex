@@ -6,6 +6,7 @@ import type {
 import type Sandbox from "e2b";
 import { MAIN_TOOLS } from "./utils";
 import type { OpenRouter } from "@openrouter/sdk";
+import { CommandExitError } from "e2b";
 
 const MAX_TOKENS = 100_000;
 const PINNED_MESSAGE_COUNT = 2;
@@ -17,14 +18,22 @@ export class AgentRun {
     private readonly repoPath: string,
   ) {}
   async runBash(command: string) {
-    const result = await this.sandbox.commands.run(command, {
-      cwd: this.repoPath,
-    });
-    return {
-      stdout: result.stdout,
-      stderr: result.stderr,
-      exitCode: result.exitCode,
-    };
+    try {
+      const result = await this.sandbox.commands.run(command, {
+        cwd: this.repoPath,
+      });
+      return {
+        stdout: result.stdout,
+        stderr: result.stderr,
+        exitCode: result.exitCode,
+      };
+    } catch (err) {
+      if (err instanceof CommandExitError) {
+        return { exitCode: err.exitCode, stdout: err.stdout, stderr: err.stderr };
+      }
+      throw err;
+    }
+
   }
 
   async getToolCallResponse(toolCall: ChatToolCall): Promise<ChatMessages> {
@@ -53,7 +62,7 @@ export class AgentRun {
             }),
           });
         }
-      }, 5000);
+      }, 20000);
       if (toolCall.type == "function" && toolCall.function.name === "bash") {
         const { command } = JSON.parse(toolCall.function.arguments);
         console.log("Command", command);
