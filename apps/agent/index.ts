@@ -30,7 +30,6 @@ const REPO_NAME = 'SM-Arts'
 const REPO_URL =
   "https://github.com/parmarKaran01/SM-Arts";
 const REPO_PATH = "/home/user/SM-Arts";
-const PROMPT = `can you change the background to red and raise a pr for that in this repo ${REPO_URL}`;
 
 
 const githubApp = {
@@ -43,11 +42,7 @@ const memory: ChatMessages[] = [
   {
     role: "system",
     content:
-      "You are a helpful coding agent, use bash tool to explore files before answering questions about them. the project that is mentioned is already cloned",
-  },
-  {
-    role: "user",
-    content: PROMPT,
+      `You are a helpful coding agent, use bash tool to explore files before answering questions about them. the project that is mentioned is already cloned and this is the repo link ${REPO_URL}`,
   },
 ];
 
@@ -63,6 +58,16 @@ export async function executeChat(data: SpawnChatJob){
   if(!userGithubInstallationId){
     //throw error here
   }
+
+  if(!data.prompt){
+    //throw error here
+  }
+
+  //push the user message in the memory array
+  memory.push({
+    'role': 'user',
+    'content': data.prompt
+  })
 
   const client = new OpenRouter({
     apiKey: process.env.OPEN_ROUTER_API_KEY,
