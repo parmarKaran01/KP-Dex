@@ -28,10 +28,18 @@ const worker = new Worker<SpawnChatJob>(
   { connection: createConnection(), concurrency: 2 }
 );
 
-worker.on("failed", (job, err) => {
+worker.on("failed", async (job, err) => {
   console.error("job failed", job?.id, err);
   if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
-    // updateChatStatus(job.data.chatId, "failed");
+    // final failure — emit done so the SSE stream closes on the frontend
+    try {
+      await emit(job.data.runId, "done", {
+        error: err?.message ?? "Run failed",
+      });
+    } catch (emitErr) {
+      console.error("failed to emit done event", emitErr);
+    }
+    // await updateChatStatus(job.data.chatId, "failed");
   }
 });
 

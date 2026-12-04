@@ -21,6 +21,7 @@ const Chat = () => {
   const [prompt, setPrompt] = useState("");
   const [isSending, setIsSending] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const esRef = useRef<EventSource | null>(null);
 
   const appendMessage = (role: Message["role"], text: string) => {
     setMessages((old) => [
@@ -35,6 +36,111 @@ const Chat = () => {
       behavior: "smooth",
     });
   }, [messages]);
+
+  useEffect(() => {
+    return () => {
+      esRef.current?.close();
+      esRef.current = null;
+    };
+  }, []);
+
+  const streamRun = (runId: string) => {
+    const agentId = crypto.randomUUID();
+    setMessages((old) => [...old, { id: agentId, role: "agent", text: "" }]);
+
+    const es = new EventSource(`${API_BASE}/api/runs/${runId}/stream`, {
+      withCredentials: true,
+    });
+    esRef.current = es;
+    let finished = false;
+
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      es.close();
+      esRef.current = null;
+      setIsSending(false);
+    };
+
+    es.addEventListener("token", (e) => {
+      const payload = JSON.parse((e as MessageEvent).data) as {
+        text?: string | { content?: string };
+      };
+      const chunk =
+        typeof payload.text === "string"
+          ? payload.text
+          : payload.text?.content ?? "";
+      if (!chunk) return;
+      setMessages((old) =>
+        old.map((m) =>
+          m.id === agentId ? { ...m, text: m.text + chunk } : m,
+        ),
+      );
+    });
+
+    es.addEventListener("tool_call", (e) => {
+      const payload = JSON.parse((e as MessageEvent).data) as {
+        name?: string;
+        args?: string;
+      };
+      const label = `⚙ ${payload.name ?? "tool"}${
+        payload.args ? ` ${payload.args}` : ""
+      }`;
+      setMessages((old) => [
+        ...old,
+        { id: crypto.randomUUID(), role: "agent", text: label },
+      ]);
+    });
+
+    es.addEventListener("result", (e) => {
+      const payload = JSON.parse((e as MessageEvent).data) as {
+        text?: string;
+      };
+      const text = payload.text;
+      if (!text) return;
+      setMessages((old) => [
+        ...old,
+        { id: crypto.randomUUID(), role: "agent", text },
+      ]);
+    });
+
+    es.addEventListener("done", (e) => {
+      let payload: { error?: string } = {};
+      try {
+        payload = JSON.parse((e as MessageEvent).data) as typeof payload;
+      } catch {
+        // done with an empty body is the success path
+      }
+      if (payload.error) {
+        setMessages((old) =>
+          old.map((m) =>
+            m.id === agentId
+              ? {
+                  ...m,
+                  text: (m.text ? `${m.text}\n\n` : "") + `⚠ ${payload.error}`,
+                }
+              : m,
+          ),
+        );
+      }
+      finish();
+    });
+
+    es.onerror = () => {
+      // readyState is CLOSED only on a fatal error (e.g. non-2xx response);
+      // transient drops stay CONNECTING and the browser retries on its own.
+      if (es.readyState === EventSource.CLOSED) {
+        setMessages((old) =>
+          old.map((m) =>
+            m.id === agentId && !m.text
+              ? { ...m, text: "⚠ Lost connection to the run stream" }
+              : m,
+          ),
+        );
+        finish();
+      }
+    };
+  };
 
   const onSend = async (event: FormEvent) => {
     event.preventDefault();
@@ -57,14 +163,13 @@ const Chat = () => {
         throw new Error(`Request failed with status ${res.status}`);
       }
 
-      const data = (await res.json()) as { chatId: string };
-      appendMessage("agent", `Task queued — chat ${data.chatId}`);
+      const data = (await res.json()) as { chatId: string; runId: string };
+      streamRun(data.runId);
     } catch (err) {
       appendMessage(
         "agent",
         err instanceof Error ? err.message : "Something went wrong",
       );
-    } finally {
       setIsSending(false);
     }
   };
@@ -118,7 +223,7 @@ const Chat = () => {
             </div>
           ))}
 
-          {isSending && (
+          {isSending && messages[messages.length - 1]?.role === "user" && (
             <div className="msg msg-agent">
               <span className="msg-meta mono">agent</span>
               <span className="msg-typing">

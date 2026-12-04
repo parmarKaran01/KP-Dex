@@ -141,9 +141,24 @@ export async function executeChat(data: SpawnChatJob) {
     label: "main-agent",
   });
 
+  emit(runId, "result", { text: toPlainText(mainAgentResponse) });
   emit(runId, "done", {});
 
   console.log("Agent response", mainAgentResponse);
   await sandbox.kill();
   await revokeInstallationToken(githubToken.token);
+}
+
+function toPlainText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) =>
+        part && typeof part === "object" && "text" in part
+          ? String((part as { text: unknown }).text ?? "")
+          : "",
+      )
+      .join("");
+  }
+  return content == null ? "" : String(content);
 }

@@ -31,7 +31,7 @@ router.post("/chat/spawn-chat", requireAuth, async (req, res) => {
 });
 
 
-router.get("/runs/:id/stream", requireAuth ,async( req, res) => {
+router.get("/runs/:id/stream", requireAuth, async (req, res) => {
   res.set({
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache, no-transform",
@@ -43,23 +43,56 @@ router.get("/runs/:id/stream", requireAuth ,async( req, res) => {
   const sub = new Redis(process.env.REDIS_URL!);
   let lastId = (req.headers["last-event-id"] as string) || "0";
   let open = true;
-  req.on("close", () => { open = false; sub.disconnect(); });
+  let cleaned = false;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
 
-  const heartbeat = setInterval(() => res.write(": ping\n\n"), 15000);
-
-  while (open) {
-    const result = await sub.xread("BLOCK", 10000, "STREAMS", `run:${req.params.id}:events`, lastId);
-    if (!result) continue;
-    for (const [id, fields] of result[0][1]) {
-      const [, type, , data] = fields;
-      res.write(`id: ${id}\nevent: ${type}\ndata: ${data}\n\n`);
-      lastId = id;
-      if (type === "done") { open = false; }
+  const cleanup = () => {
+    open = false;
+    if (cleaned) return;
+    cleaned = true;
+    if (heartbeat) clearInterval(heartbeat);
+    try {
+      sub.disconnect();
+    } catch {
+      // already disconnected
     }
+    if (!res.writableEnded) res.end();
+  };
+
+  res.on("close", cleanup);
+
+  heartbeat = setInterval(() => {
+    if (open && !res.writableEnded) res.write(": ping\n\n");
+  }, 15000);
+
+  try {
+    while (open) {
+      const result = await sub.xread(
+        "BLOCK",
+        10000,
+        "STREAMS",
+        `run:${req.params.id}:events`,
+        lastId,
+      );
+      if (!result || !open) continue;
+      const entries = result[0]?.[1];
+      if (!entries) continue;
+      for (const [id, fields] of entries) {
+        if (!open) break;
+        const [, type, , data] = fields;
+        res.write(`id: ${id}\nevent: ${type}\ndata: ${data}\n\n`);
+        lastId = id;
+        if (type === "done") {
+          open = false;
+          break;
+        }
+      }
+    }
+  } catch {
+    // client disconnected or redis dropped mid-read; stream just ends
+  } finally {
+    cleanup();
   }
-  clearInterval(heartbeat);
-  res.end();
-  sub.disconnect();
-})
+});
 
 export default router;
