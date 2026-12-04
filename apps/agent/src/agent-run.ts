@@ -7,6 +7,7 @@ import type Sandbox from "e2b";
 import { MAIN_TOOLS } from "./utils";
 import type { OpenRouter } from "@openrouter/sdk";
 import { CommandExitError } from "e2b";
+import { emit } from "./emit";
 
 const MAX_TOKENS = 100_000;
 const PINNED_MESSAGE_COUNT = 2;
@@ -16,6 +17,7 @@ export class AgentRun {
     private readonly deps: { client: OpenRouter },
     private readonly sandbox: Sandbox,
     private readonly repoPath: string,
+    private readonly runId: string,
   ) {}
   async runBash(command: string) {
     try {
@@ -29,18 +31,23 @@ export class AgentRun {
       };
     } catch (err) {
       if (err instanceof CommandExitError) {
-        return { exitCode: err.exitCode, stdout: err.stdout, stderr: err.stderr };
+        return {
+          exitCode: err.exitCode,
+          stdout: err.stdout,
+          stderr: err.stderr,
+        };
       }
       throw err;
     }
-
   }
 
   async getToolCallResponse(toolCall: ChatToolCall): Promise<ChatMessages> {
     if (toolCall.type == "function" && toolCall.function.name === "sub_agent") {
       const { task } = JSON.parse(toolCall.function.arguments);
       console.log("starting subagent with task", task);
+
       const result = await this.runSubAgent(task);
+      await emit(this.runId, "tool_result", { output: result });
       return {
         role: "tool",
         toolCallId: toolCall.id,
@@ -203,7 +210,18 @@ export class AgentRun {
       }
 
       for (let tool of toolCalls) {
-        messages.push(await this.getToolCallResponse(tool));
+        if (tool.type === "function") {
+          await emit(this.runId, "tool_call", {
+            name: tool.function.name,
+            args: tool.function.arguments,
+          });
+          const toolCallResult = await this.getToolCallResponse(tool);
+          await emit(this.runId, "tool_result", {
+            name: tool.function.name,
+            output: toolCallResult,
+          });
+          messages.push(toolCallResult);
+        }
       }
       if (contextTokens >= MAX_TOKENS) {
         this.summarizeMessages(messages);

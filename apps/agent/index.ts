@@ -1,13 +1,16 @@
 import { OpenRouter } from "@openrouter/sdk";
-import type {
-  ChatMessages,
-} from "@openrouter/sdk/models";
+import type { ChatMessages } from "@openrouter/sdk/models";
 import { Sandbox } from "e2b";
-import { createInstallationToken, getAppBotIdentity, revokeInstallationToken } from "./github";
+import {
+  createInstallationToken,
+  getAppBotIdentity,
+  revokeInstallationToken,
+} from "./github";
 import { pool } from "@repo/db";
 import type { SpawnChatJob } from "@repo/queue";
 import { AgentRun } from "./src/agent-run";
 import { MAIN_TOOLS, SUBAGENT_TOOL } from "./src/utils";
+import { emit } from "./src/emit";
 
 if (!process.env.OPEN_ROUTER_API_KEY) {
   throw new Error("Set OPENROUTER_API_KEY in apps/agent/.env");
@@ -17,8 +20,7 @@ if (!process.env.E2B_API_KEY) {
   throw new Error("Set E2B_API_KEY in apps/agent/.env");
 }
 
-const { GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY_PATH } =
-  process.env;
+const { GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY_PATH } = process.env;
 
 if (!GITHUB_APP_ID || !GITHUB_APP_PRIVATE_KEY_PATH) {
   throw new Error(
@@ -26,41 +28,44 @@ if (!GITHUB_APP_ID || !GITHUB_APP_PRIVATE_KEY_PATH) {
   );
 }
 
-const REPO_NAME = 'SM-Arts'
-const REPO_URL =
-  "https://github.com/parmarKaran01/SM-Arts";
+const REPO_NAME = "SM-Arts";
+const REPO_URL = "https://github.com/parmarKaran01/SM-Arts";
 const REPO_PATH = "/home/user/SM-Arts";
 
-
 const githubApp = {
-    appId: GITHUB_APP_ID,
-    privateKey: await Bun.file(GITHUB_APP_PRIVATE_KEY_PATH).text(),
-  };
-
+  appId: GITHUB_APP_ID,
+  privateKey: await Bun.file(GITHUB_APP_PRIVATE_KEY_PATH).text(),
+};
 
 const memory: ChatMessages[] = [
   {
     role: "system",
-    content:
-      `You are a helpful coding agent, use bash tool to explore files before answering questions about them. the project that is mentioned is already cloned and this is the repo link ${REPO_URL}.
+    content: `You are a helpful coding agent, use bash tool to explore files before answering questions about them. the project that is mentioned is already cloned and this is the repo link ${REPO_URL}.
       you already have access to the users repository so you can read content and create prs as well`,
   },
 ];
 
-
-
-export async function executeChat(data: SpawnChatJob){
-  const response = await pool.query(`
+export async function executeChat(data: SpawnChatJob) {
+  const { runId } = data;
+  emit(runId, "token", {
+    text: {
+      content: "Starting the Agent...",
+    },
+  });
+  const response = await pool.query(
+    `
     SELECT * from github_installations WHERE user_id = $1
-    `, [data.userId])
-    console.log("UserDetails", response.rows[0])  
-  console.log("JOB RECEIVED in worker" ,data)
-  const userGithubInstallationId = response.rows[0].installation_id
-  if(!userGithubInstallationId){
+    `,
+    [data.userId],
+  );
+  console.log("UserDetails", response.rows[0]);
+  console.log("JOB RECEIVED in worker", data);
+  const userGithubInstallationId = response.rows[0].installation_id;
+  if (!userGithubInstallationId) {
     //throw error here
   }
 
-  if(!data.prompt){
+  if (!data.prompt) {
     //throw error here
   }
 
@@ -70,60 +75,75 @@ export async function executeChat(data: SpawnChatJob){
     appTitle: "cloud-agent", // Optional. Site title for rankings on openrouter.ai.
   });
 
-  console.log('Minting GitHub installation token...');
-  const githubToken = await createInstallationToken(githubApp, userGithubInstallationId, REPO_NAME);
+  emit(runId, "token", {
+    text: {
+      content: "Setting up the environment",
+    },
+  });
+
+  console.log("Minting GitHub installation token...");
+  const githubToken = await createInstallationToken(
+    githubApp,
+    userGithubInstallationId,
+    REPO_NAME,
+  );
   const botIdentity = await getAppBotIdentity(githubApp, githubToken.token);
   console.log(`GitHub token expires at ${githubToken.expiresAt}`);
 
-
   console.log("Starting the sandbox");
-const sandbox = await Sandbox.create({
+  const sandbox = await Sandbox.create({
     envs: { GITHUB_TOKEN: githubToken.token, GH_TOKEN: githubToken.token },
-});
-console.log("Sandbox started");
+  });
+  console.log("Sandbox started");
 
-
-// read the token from the env at use time so it is never written into .git/config
-await sandbox.commands.run(
+  // read the token from the env at use time so it is never written into .git/config
+  await sandbox.commands.run(
     [
       `git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f'`,
       `git config --global user.name '${botIdentity.name}'`,
       `git config --global user.email '${botIdentity.email}'`,
-    ].join(' && '),
+    ].join(" && "),
   );
 
-console.log("cloning the repo");
-//clone the repo in sandbox
-const cloneUrl = `https://x-access-token:${githubToken.token}@github.com/parmarKaran01/${REPO_NAME}.git`;
+  console.log("cloning the repo");
+  emit(runId, "token", {
+    text: {
+      content: "cloning the repo",
+    },
+  });
+  //clone the repo in sandbox
+  const cloneUrl = `https://x-access-token:${githubToken.token}@github.com/parmarKaran01/${REPO_NAME}.git`;
 
-await sandbox.commands.run(`git clone --depth 1 ${cloneUrl} ${REPO_PATH}`, {
-  timeoutMs: 120_000,
-});
+  await sandbox.commands.run(`git clone --depth 1 ${cloneUrl} ${REPO_PATH}`, {
+    timeoutMs: 120_000,
+  });
 
-// Strip the token from .git/config so it doesn't linger in the sandbox
-await sandbox.commands.run(
-  `git -C ${REPO_PATH} remote set-url origin https://github.com/parmarKaran01/${REPO_NAME}.git`
-);
+  // Strip the token from .git/config so it doesn't linger in the sandbox
+  await sandbox.commands.run(
+    `git -C ${REPO_PATH} remote set-url origin https://github.com/parmarKaran01/${REPO_NAME}.git`,
+  );
 
-console.log("repo cloned");
+  console.log("repo cloned");
 
   //push the user message in the memory array
   memory.push({
-    'role': 'user',
-    'content': data.prompt
-  })
+    role: "user",
+    content: data.prompt,
+  });
 
-const agent = new AgentRun({client}, sandbox, REPO_PATH)
+  const agent = new AgentRun({ client }, sandbox, REPO_PATH, runId);
 
-//request to start the agent loop
-const mainAgentResponse = await agent.startAgent({
-  tools: [SUBAGENT_TOOL, ...MAIN_TOOLS],
-  messages: memory,
-  maxIterations: 50,
-  label: "main-agent",
-});
+  //request to start the agent loop
+  const mainAgentResponse = await agent.startAgent({
+    tools: [SUBAGENT_TOOL, ...MAIN_TOOLS],
+    messages: memory,
+    maxIterations: 50,
+    label: "main-agent",
+  });
 
-console.log("Agent response", mainAgentResponse);
-await sandbox.kill();
-await revokeInstallationToken(githubToken.token);
+  emit(runId, "done", {});
+
+  console.log("Agent response", mainAgentResponse);
+  await sandbox.kill();
+  await revokeInstallationToken(githubToken.token);
 }

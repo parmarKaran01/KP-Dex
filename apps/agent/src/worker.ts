@@ -1,5 +1,6 @@
 import { SPAWN_CHAT_QUEUE, type SpawnChatJob, createConnection, Worker } from "@repo/queue";
 import { executeChat } from "..";
+import { emit } from "./emit";
 
 console.log("DB set:", !!process.env.DATABASE_URL, "Redis set:", !!process.env.REDIS_URL);
 

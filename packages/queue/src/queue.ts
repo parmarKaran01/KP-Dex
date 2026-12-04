@@ -7,6 +7,7 @@ export type SpawnChatJob = {
   chatId: string;
   userId: string;
   prompt: string;
+  runId: string;
 };
 
 // maxRetriesPerRequest: null is required by BullMQ workers
