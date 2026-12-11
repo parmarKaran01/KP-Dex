@@ -5,7 +5,7 @@ import {
   createInstallationToken,
   getAppBotIdentity,
   revokeInstallationToken,
-} from "./github";
+} from "@repo/github";
 import { pool } from "@repo/db";
 import type { SpawnChatJob } from "@repo/queue";
 import { AgentRun } from "./src/agent-run";
@@ -85,7 +85,7 @@ export async function executeChat(data: SpawnChatJob) {
   const githubToken = await createInstallationToken(
     githubApp,
     userGithubInstallationId,
-    REPO_NAME,
+    {repo: REPO_NAME},
   );
   const botIdentity = await getAppBotIdentity(githubApp, githubToken.token);
   console.log(`GitHub token expires at ${githubToken.expiresAt}`);

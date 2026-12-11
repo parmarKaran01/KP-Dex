@@ -15,6 +15,7 @@
       "dependencies": {
         "@openrouter/sdk": "^1.5.144",
         "@repo/db": "workspace:*",
+        "@repo/github": "workspace:*",
         "@repo/queue": "workspace:*",
         "e2b": "^2.66.0",
       },
@@ -29,6 +30,7 @@
       "name": "backend",
       "dependencies": {
         "@repo/db": "workspace:*",
+        "@repo/github": "workspace:*",
         "@repo/queue": "workspace:*",
         "better-auth": "^1.7.29",
         "cors": "^2.8.6",
@@ -93,6 +95,14 @@
         "eslint-plugin-react-hooks": "7.1.1",
         "eslint-plugin-turbo": "2.10.12",
         "globals": "17.12.0",
+      },
+    },
+    "packages/github": {
+      "name": "@repo/github",
+      "dependencies": {
+        "pg": "^8.23.1",
+        "postgres": "^4.2.0",
+        "uuid": "^14.0.3",
       },
     },
     "packages/queue": {
@@ -286,6 +296,8 @@
     "@repo/db": ["@repo/db@workspace:packages/db"],
 
     "@repo/eslint-config": ["@repo/eslint-config@workspace:packages/eslint-config"],
+
+    "@repo/github": ["@repo/github@workspace:packages/github"],
 
     "@repo/queue": ["@repo/queue@workspace:packages/queue"],
 

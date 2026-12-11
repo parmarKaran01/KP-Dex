@@ -15,6 +15,7 @@
   "dependencies": {
     "@openrouter/sdk": "^1.5.144",
     "@repo/db": "workspace:*",
+    "@repo/github": "workspace:*",
     "@repo/queue": "workspace:*",
     "e2b": "^2.66.0"
   }
