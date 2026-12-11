@@ -4,6 +4,7 @@ import { Sandbox } from "e2b";
 import {
   createInstallationToken,
   getAppBotIdentity,
+  listInstallationRepos,
   revokeInstallationToken,
 } from "@repo/github";
 import { pool } from "@repo/db";
@@ -34,18 +35,7 @@ const githubApp = {
 };
 
 export async function executeChat(data: SpawnChatJob) {
-  const { runId, repoFullName } = data;
-  const repoName = repoFullName.split("/").pop() ?? repoFullName;
-  const repoUrl = `https://github.com/${repoFullName}`;
-  const repoPath = `/home/user/${repoName}`;
-
-  const memory: ChatMessages[] = [
-    {
-      role: "system",
-      content: `You are a helpful coding agent, use bash tool to explore files before answering questions about them. the project that is mentioned is already cloned and this is the repo link ${repoUrl}.
-      you already have access to the users repository so you can read content and create prs as well`,
-    },
-  ];
+  const { runId, repoName } = data;
   emit(runId, "token", {
     text: {
       content: "Starting the Agent...",
@@ -80,11 +70,35 @@ export async function executeChat(data: SpawnChatJob) {
     },
   });
 
+  // the job only carries the bare repo name; resolve its owner from the
+  // installation's repo list so we have a full name to clone from
+  console.log("Resolving repository...");
+  const installRepos = await listInstallationRepos(
+    githubApp,
+    userGithubInstallationId,
+  );
+  const repo = installRepos.find((r) => r.name === repoName);
+  if (!repo) {
+    throw new Error(
+      `Repository "${repoName}" is not accessible to the installation`,
+    );
+  }
+  const repoUrl = `https://github.com/${repo.full_name}`;
+  const repoPath = `/home/user/${repo.name}`;
+
+  const memory: ChatMessages[] = [
+    {
+      role: "system",
+      content: `You are a helpful coding agent, use bash tool to explore files before answering questions about them. the project that is mentioned is already cloned and this is the repo link ${repoUrl}.
+      you already have access to the users repository so you can read content and create prs as well`,
+    },
+  ];
+
   console.log("Minting GitHub installation token...");
   const githubToken = await createInstallationToken(
     githubApp,
     userGithubInstallationId,
-    { repo: repoFullName },
+    { repo: repoName },
   );
   const botIdentity = await getAppBotIdentity(githubApp, githubToken.token);
   console.log(`GitHub token expires at ${githubToken.expiresAt}`);
@@ -111,7 +125,7 @@ export async function executeChat(data: SpawnChatJob) {
     },
   });
   //clone the repo in sandbox
-  const cloneUrl = `https://x-access-token:${githubToken.token}@github.com/${repoFullName}.git`;
+  const cloneUrl = `https://x-access-token:${githubToken.token}@github.com/${repo.full_name}.git`;
 
   await sandbox.commands.run(`git clone --depth 1 ${cloneUrl} ${repoPath}`, {
     timeoutMs: 120_000,

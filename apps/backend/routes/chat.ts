@@ -9,7 +9,7 @@ const router = Router();
 
 const githubConfig = {
   appId: process.env.GITHUB_APP_ID!,
-  privateKey: process.env.GITHUB_APP_PRIVATE_KEY!.replace(/\\n/g, "\n"),
+  privateKey: await Bun.file(process.env.GITHUB_APP_PRIVATE_KEY_PATH!).text(),
 };
 
 // Tiny in-memory cache so the repo picker doesn't hit GitHub on every open
@@ -53,22 +53,23 @@ router.get("/github/repos", requireAuth, async (req, res) => {
 router.post("/chat/spawn-chat", requireAuth, async (req, res) => {
   const chatId = crypto.randomUUID();
   const runId = crypto.randomUUID();
-  const { prompt, repoFullName } = req.body;
+  const { prompt, repoName } = req.body;
 
   if (!prompt || typeof prompt !== "string")
     return res.status(400).json({ error: "prompt is required" });
   if (
-    !repoFullName ||
-    typeof repoFullName !== "string" ||
-    !/^[^/\s]+\/[^/\s]+$/.test(repoFullName)
+    !repoName ||
+    typeof repoName !== "string" ||
+    repoName.includes("/") ||
+    repoName.trim() === ""
   )
-    return res.status(400).json({ error: "repoFullName is required" });
+    return res.status(400).json({ error: "repoName is required" });
 
   const params = {
     chatId,
     userId: res.locals.user.id,
     prompt: prompt,
-    repoFullName,
+    repoName,
   };
 
   console.log("prompt", params);
@@ -78,7 +79,7 @@ router.post("/chat/spawn-chat", requireAuth, async (req, res) => {
 
   await spawnChatQueue.add(
     "spawn-chat",
-    { chatId, userId: res.locals.user.id, prompt, runId: runId, repoFullName },
+    { chatId, userId: res.locals.user.id, prompt, runId: runId, repoName },
     { jobId: chatId },
   );
 

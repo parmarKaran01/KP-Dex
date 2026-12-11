@@ -8,8 +8,9 @@ export type SpawnChatJob = {
   userId: string;
   prompt: string;
   runId: string;
-  // "owner/repo" of the repository the user picked in the chat UI
-  repoFullName: string;
+  // repo name (without the owner) the user picked in the chat UI; GitHub's
+  // token API accepts bare repo names for the `repositories` scope
+  repoName: string;
 };
 
 // maxRetriesPerRequest: null is required by BullMQ workers

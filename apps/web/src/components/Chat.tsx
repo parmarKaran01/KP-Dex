@@ -190,6 +190,9 @@ const Chat = () => {
     const text = prompt.trim();
     if (!text || isSending || !selectedRepo) return;
 
+    // the backend/worker only need the bare repo name, not "owner/repo"
+    const repoName = selectedRepo.split("/").pop() ?? selectedRepo;
+
     setPrompt("");
     appendMessage("user", text);
     setIsSending(true);
@@ -199,7 +202,7 @@ const Chat = () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ prompt: text, repoFullName: selectedRepo }),
+        body: JSON.stringify({ prompt: text, repoName }),
       });
 
       if (!res.ok) {
