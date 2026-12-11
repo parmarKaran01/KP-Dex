@@ -10,6 +10,7 @@ import cors from "cors";
 import { requireAuth } from "./middlewares/requireAuth";
 import router from "./routes/chat";
 import {pool} from "@repo/db";
+import { createTables } from "./models/chatModel";
 const app: Express = express();
 
 app.set("trust proxy", 1); // Render terminates TLS at its proxy
@@ -82,6 +83,13 @@ app.get("/api/user", requireAuth, async (req: Request, res: Response) => {
     user: res.locals.user,
   });
 });
+
+// app.get('/api/internal/execute-sql', async(req , res) => {
+//   await createTables()
+//   res.json({
+//     "response": "ok"
+//   })
+// })
 
 app.listen(port, () => {
   console.log(`Server is up and running on port ${port}`);
