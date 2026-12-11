@@ -28,25 +28,24 @@ if (!GITHUB_APP_ID || !GITHUB_APP_PRIVATE_KEY_PATH) {
   );
 }
 
-const REPO_NAME = "SM-Arts";
-const REPO_URL = "https://github.com/parmarKaran01/SM-Arts";
-const REPO_PATH = "/home/user/SM-Arts";
-
 const githubApp = {
   appId: GITHUB_APP_ID,
   privateKey: await Bun.file(GITHUB_APP_PRIVATE_KEY_PATH).text(),
 };
 
-const memory: ChatMessages[] = [
-  {
-    role: "system",
-    content: `You are a helpful coding agent, use bash tool to explore files before answering questions about them. the project that is mentioned is already cloned and this is the repo link ${REPO_URL}.
-      you already have access to the users repository so you can read content and create prs as well`,
-  },
-];
-
 export async function executeChat(data: SpawnChatJob) {
-  const { runId } = data;
+  const { runId, repoFullName } = data;
+  const repoName = repoFullName.split("/").pop() ?? repoFullName;
+  const repoUrl = `https://github.com/${repoFullName}`;
+  const repoPath = `/home/user/${repoName}`;
+
+  const memory: ChatMessages[] = [
+    {
+      role: "system",
+      content: `You are a helpful coding agent, use bash tool to explore files before answering questions about them. the project that is mentioned is already cloned and this is the repo link ${repoUrl}.
+      you already have access to the users repository so you can read content and create prs as well`,
+    },
+  ];
   emit(runId, "token", {
     text: {
       content: "Starting the Agent...",
@@ -85,7 +84,7 @@ export async function executeChat(data: SpawnChatJob) {
   const githubToken = await createInstallationToken(
     githubApp,
     userGithubInstallationId,
-    {repo: REPO_NAME},
+    { repo: repoFullName },
   );
   const botIdentity = await getAppBotIdentity(githubApp, githubToken.token);
   console.log(`GitHub token expires at ${githubToken.expiresAt}`);
@@ -112,15 +111,15 @@ export async function executeChat(data: SpawnChatJob) {
     },
   });
   //clone the repo in sandbox
-  const cloneUrl = `https://x-access-token:${githubToken.token}@github.com/parmarKaran01/${REPO_NAME}.git`;
+  const cloneUrl = `https://x-access-token:${githubToken.token}@github.com/${repoFullName}.git`;
 
-  await sandbox.commands.run(`git clone --depth 1 ${cloneUrl} ${REPO_PATH}`, {
+  await sandbox.commands.run(`git clone --depth 1 ${cloneUrl} ${repoPath}`, {
     timeoutMs: 120_000,
   });
 
   // Strip the token from .git/config so it doesn't linger in the sandbox
   await sandbox.commands.run(
-    `git -C ${REPO_PATH} remote set-url origin https://github.com/parmarKaran01/${REPO_NAME}.git`,
+    `git -C ${repoPath} remote set-url origin ${repoUrl}.git`,
   );
 
   console.log("repo cloned");
@@ -131,7 +130,7 @@ export async function executeChat(data: SpawnChatJob) {
     content: data.prompt,
   });
 
-  const agent = new AgentRun({ client }, sandbox, REPO_PATH, runId);
+  const agent = new AgentRun({ client }, sandbox, repoPath, runId);
 
   //request to start the agent loop
   const mainAgentResponse = await agent.startAgent({

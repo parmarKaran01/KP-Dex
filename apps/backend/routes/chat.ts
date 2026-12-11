@@ -1,19 +1,74 @@
 import { createSpawnChatQueue, Redis } from "@repo/queue";
 import { Router } from "express";
 import { requireAuth } from "../middlewares/requireAuth";
+import { listInstallationRepos, type InstallationRepo } from "@repo/github";
+import { pool } from "@repo/db";
 
 const spawnChatQueue = createSpawnChatQueue();
 const router = Router();
 
+const githubConfig = {
+  appId: process.env.GITHUB_APP_ID!,
+  privateKey: process.env.GITHUB_APP_PRIVATE_KEY!.replace(/\\n/g, "\n"),
+};
+
+// Tiny in-memory cache so the repo picker doesn't hit GitHub on every open
+const cache = new Map<string, { at: number; repos: InstallationRepo[] }>();
+const TTL_MS = 60_000;
+
+async function getRepos(installationId: string, fresh = false) {
+  const hit = cache.get(installationId);
+  if (!fresh && hit && Date.now() - hit.at < TTL_MS) return hit.repos;
+  const repos = await listInstallationRepos(githubConfig, installationId);
+  cache.set(installationId, { at: Date.now(), repos });
+  return repos;
+}
+
+// GET /api/github/repos  (add ?fresh=1 to bypass the cache)
+router.get("/github/repos", requireAuth, async (req, res) => {
+  const { rows } = await pool.query<{ installation_id: string }>(
+    `SELECT installation_id
+     FROM github_installations
+     WHERE user_id = $1
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [res.locals.user.id],
+  );
+  const installationId = rows[0]?.installation_id || null;
+  if (!installationId)
+    return res.status(404).json({ error: "GitHub app not installed" });
+
+  const repos = await getRepos(installationId, req.query.fresh === "1");
+  res.json(
+    repos.map((r) => ({
+      id: r.id,
+      name: r.name,
+      fullName: r.full_name,
+      private: r.private,
+      defaultBranch: r.default_branch,
+    })),
+  );
+});
+
 router.post("/chat/spawn-chat", requireAuth, async (req, res) => {
   const chatId = crypto.randomUUID();
   const runId = crypto.randomUUID();
-  const { prompt } = req.body;
+  const { prompt, repoFullName } = req.body;
+
+  if (!prompt || typeof prompt !== "string")
+    return res.status(400).json({ error: "prompt is required" });
+  if (
+    !repoFullName ||
+    typeof repoFullName !== "string" ||
+    !/^[^/\s]+\/[^/\s]+$/.test(repoFullName)
+  )
+    return res.status(400).json({ error: "repoFullName is required" });
 
   const params = {
     chatId,
     userId: res.locals.user.id,
     prompt: prompt,
+    repoFullName,
   };
 
   console.log("prompt", params);
@@ -23,13 +78,12 @@ router.post("/chat/spawn-chat", requireAuth, async (req, res) => {
 
   await spawnChatQueue.add(
     "spawn-chat",
-    { chatId, userId: res.locals.user.id, prompt, runId: runId },
+    { chatId, userId: res.locals.user.id, prompt, runId: runId, repoFullName },
     { jobId: chatId },
   );
 
   res.status(202).json({ chatId, runId });
 });
-
 
 router.get("/runs/:id/stream", requireAuth, async (req, res) => {
   res.set({

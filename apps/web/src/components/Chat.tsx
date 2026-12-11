@@ -10,6 +10,14 @@ type Message = {
   text: string;
 };
 
+type Repo = {
+  id: number;
+  name: string;
+  fullName: string;
+  private: boolean;
+  defaultBranch: string;
+};
+
 const SUGGESTIONS = [
   "Fix the failing tests",
   "Add dark mode to settings",
@@ -20,8 +28,43 @@ const Chat = () => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [prompt, setPrompt] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [repos, setRepos] = useState<Repo[]>([]);
+  const [selectedRepo, setSelectedRepo] = useState("");
+  const [reposStatus, setReposStatus] = useState<
+    "loading" | "ready" | "empty" | "error"
+  >("loading");
   const listRef = useRef<HTMLDivElement>(null);
   const esRef = useRef<EventSource | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/github/repos`, {
+          credentials: "include",
+        });
+        if (!res.ok) {
+          throw new Error(
+            res.status === 404
+              ? "GitHub app not installed"
+              : `Failed to load repos (${res.status})`,
+          );
+        }
+        const data = (await res.json()) as Repo[];
+        if (cancelled) return;
+        setRepos(data);
+        setSelectedRepo(data[0]?.fullName ?? "");
+        setReposStatus(data.length > 0 ? "ready" : "empty");
+      } catch (err) {
+        if (cancelled) return;
+        setReposStatus("error");
+        console.error("Failed to load repos", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const appendMessage = (role: Message["role"], text: string) => {
     setMessages((old) => [
@@ -145,7 +188,7 @@ const Chat = () => {
   const onSend = async (event: FormEvent) => {
     event.preventDefault();
     const text = prompt.trim();
-    if (!text || isSending) return;
+    if (!text || isSending || !selectedRepo) return;
 
     setPrompt("");
     appendMessage("user", text);
@@ -156,7 +199,7 @@ const Chat = () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ prompt: text }),
+        body: JSON.stringify({ prompt: text, repoFullName: selectedRepo }),
       });
 
       if (!res.ok) {
@@ -236,6 +279,35 @@ const Chat = () => {
         </div>
 
         <form className="composer" onSubmit={onSend}>
+          <select
+            className="input repo-select"
+            value={selectedRepo}
+            disabled={
+              isSending || reposStatus === "loading" || repos.length === 0
+            }
+            title={
+              reposStatus === "error"
+                ? "Could not load repositories"
+                : "Repository to work on"
+            }
+            onChange={(e) => setSelectedRepo(e.target.value)}
+          >
+            {reposStatus === "loading" && (
+              <option value="">Loading repos…</option>
+            )}
+            {reposStatus === "error" && (
+              <option value="">No repositories</option>
+            )}
+            {reposStatus === "empty" && (
+              <option value="">No repositories</option>
+            )}
+            {repos.map((repo) => (
+              <option key={repo.id} value={repo.fullName}>
+                {repo.fullName}
+                {repo.private ? " (private)" : ""}
+              </option>
+            ))}
+          </select>
           <input
             className="input composer-input"
             type="text"
@@ -247,7 +319,7 @@ const Chat = () => {
           <button
             className="btn btn-primary"
             type="submit"
-            disabled={isSending || prompt.trim().length === 0}
+            disabled={isSending || prompt.trim().length === 0 || !selectedRepo}
           >
             {isSending ? "Sending…" : "Send"}
           </button>

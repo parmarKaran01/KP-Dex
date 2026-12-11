@@ -8,6 +8,8 @@ export type SpawnChatJob = {
   userId: string;
   prompt: string;
   runId: string;
+  // "owner/repo" of the repository the user picked in the chat UI
+  repoFullName: string;
 };
 
 // maxRetriesPerRequest: null is required by BullMQ workers
